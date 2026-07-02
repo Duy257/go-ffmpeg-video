@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// TestVideoStatusValues kiểm tra giá trị chuỗi của các hằng số trạng thái.
 func TestVideoStatusValues(t *testing.T) {
 	values := []VideoState{Queued, Processing, Ready, Failed}
 	want := []string{"queued", "processing", "ready", "failed"}
@@ -18,6 +19,7 @@ func TestVideoStatusValues(t *testing.T) {
 	}
 }
 
+// TestKey kiểm tra format Redis key cho video status.
 func TestKey(t *testing.T) {
 	got := Key("abc-123")
 	if got != "video:abc-123:status" {
@@ -25,6 +27,7 @@ func TestKey(t *testing.T) {
 	}
 }
 
+// TestTruncateError kiểm tra hàm cắt chuỗi lỗi không vượt quá 500 ký tự.
 func TestTruncateError(t *testing.T) {
 	long := ""
 	for i := 0; i < 700; i++ {
@@ -38,6 +41,7 @@ func TestTruncateError(t *testing.T) {
 	}
 }
 
+// TestFakeStoreSetGetAndNotFound kiểm tra FakeStore: Set, Get và xử lý not found.
 func TestFakeStoreSetGetAndNotFound(t *testing.T) {
 	ctx := context.Background()
 	store := NewFakeStore()

@@ -2,6 +2,7 @@ package config
 
 import "testing"
 
+// TestLoadDefaults kiểm tra giá trị mặc định khi không set biến môi trường.
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "")
 	t.Setenv("REDIS_ADDR", "")
@@ -32,6 +33,7 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+// TestLoadOverrides kiểm tra khi set biến môi trường, giá trị phải được ghi đè.
 func TestLoadOverrides(t *testing.T) {
 	t.Setenv("HTTP_ADDR", ":9090")
 	t.Setenv("REDIS_ADDR", "localhost:6379")
@@ -62,6 +64,8 @@ func TestLoadOverrides(t *testing.T) {
 	}
 }
 
+// TestLoadInvalidConcurrencyFallsBackToDefault kiểm tra fallback về mặc định
+// khi biến WORKER_CONCURRENCY không phải số hợp lệ.
 func TestLoadInvalidConcurrencyFallsBackToDefault(t *testing.T) {
 	t.Setenv("WORKER_CONCURRENCY", "not-a-number")
 

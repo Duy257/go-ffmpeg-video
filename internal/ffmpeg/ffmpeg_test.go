@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// TestBuildHLSArgs kiểm tra tham số FFmpeg có đủ các thành phần bắt buộc.
 func TestBuildHLSArgs(t *testing.T) {
 	args := BuildHLSArgs("input.mp4", "/data/hls_streams/video-1")
 	joined := strings.Join(args, " ")
@@ -40,6 +41,7 @@ func TestBuildHLSArgs(t *testing.T) {
 	}
 }
 
+// TestRunHLSUsesExecutor kiểm tra Runner gọi Executor với tên "ffmpeg".
 func TestRunHLSUsesExecutor(t *testing.T) {
 	executor := &fakeExecutor{}
 	runner := Runner{Executor: executor}
@@ -56,6 +58,7 @@ func TestRunHLSUsesExecutor(t *testing.T) {
 	}
 }
 
+// TestRunHLSTruncatesReturnedError kiểm tra lỗi được cắt ngắn ≤ 500 ký tự.
 func TestRunHLSTruncatesReturnedError(t *testing.T) {
 	long := strings.Repeat("x", 700)
 	runner := Runner{Executor: &fakeExecutor{err: errors.New(long)}}
@@ -69,6 +72,7 @@ func TestRunHLSTruncatesReturnedError(t *testing.T) {
 	}
 }
 
+// fakeExecutor giả lập Executor để test không cần FFmpeg thật.
 type fakeExecutor struct {
 	name string
 	args []string

@@ -13,6 +13,8 @@ import (
 	"go-ffmpeg/internal/tasks"
 )
 
+// TestHandleEncodeHLSSuccess kiểm tra flow thành công:
+// raw file được xoá, trạng thái → ready, runner nhận đúng input.
 func TestHandleEncodeHLSSuccess(t *testing.T) {
 	ctx := context.Background()
 	rawDir := t.TempDir()
@@ -45,6 +47,7 @@ func TestHandleEncodeHLSSuccess(t *testing.T) {
 	if record.Error != "" {
 		t.Fatalf("error = %q, want empty", record.Error)
 	}
+	// File raw phải được xoá sau khi encode thành công
 	if _, err := os.Stat(inputPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("raw file still exists or unexpected stat error: %v", err)
 	}
@@ -53,6 +56,8 @@ func TestHandleEncodeHLSSuccess(t *testing.T) {
 	}
 }
 
+// TestHandleEncodeHLSFailureKeepsRawUpload kiểm tra khi encode thất bại:
+// trạng thái → failed, raw file được giữ lại để debug.
 func TestHandleEncodeHLSFailureKeepsRawUpload(t *testing.T) {
 	ctx := context.Background()
 	rawDir := t.TempDir()
@@ -88,11 +93,13 @@ func TestHandleEncodeHLSFailureKeepsRawUpload(t *testing.T) {
 	if record.Error == "" {
 		t.Fatal("error field empty")
 	}
+	// File raw KHÔNG được xoá khi encode thất bại
 	if _, statErr := os.Stat(inputPath); statErr != nil {
 		t.Fatalf("raw file was removed on failure: %v", statErr)
 	}
 }
 
+// mustTask tạo Asynq task từ payload, fail test nếu lỗi.
 func mustTask(t *testing.T, payload tasks.EncodeHLSPayload) *asynq.Task {
 	t.Helper()
 	task, err := tasks.NewEncodeHLSTask(payload)
@@ -102,6 +109,7 @@ func mustTask(t *testing.T, payload tasks.EncodeHLSPayload) *asynq.Task {
 	return task
 }
 
+// fakeRunner giả lập HLSRunner để test không cần FFmpeg thật.
 type fakeRunner struct {
 	inputPath string
 	outputDir string

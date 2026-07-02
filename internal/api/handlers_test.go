@@ -17,6 +17,8 @@ import (
 	"go-ffmpeg/internal/tasks"
 )
 
+// TestUploadQueuesVideo kiểm tra upload thành công:
+// video_id được sinh, trạng thái = queued, file được lưu, task được enqueue.
 func TestUploadQueuesVideo(t *testing.T) {
 	rawDir := t.TempDir()
 	hlsDir := t.TempDir()
@@ -53,6 +55,7 @@ func TestUploadQueuesVideo(t *testing.T) {
 	if response.StreamURL != "/hls/"+response.VideoID+"/master.m3u8" {
 		t.Fatalf("stream_url = %q", response.StreamURL)
 	}
+	// Kiểm tra task được enqueue với đúng video_id
 	if queue.payload.VideoID != response.VideoID {
 		t.Fatalf("queued video id = %q, want %q", queue.payload.VideoID, response.VideoID)
 	}
@@ -62,6 +65,7 @@ func TestUploadQueuesVideo(t *testing.T) {
 	if filepath.Ext(queue.payload.InputPath) != ".mp4" {
 		t.Fatalf("input ext = %q, want .mp4", filepath.Ext(queue.payload.InputPath))
 	}
+	// File raw phải tồn tại trên đĩa
 	if _, err := os.Stat(queue.payload.InputPath); err != nil {
 		t.Fatalf("saved upload missing: %v", err)
 	}
@@ -75,6 +79,7 @@ func TestUploadQueuesVideo(t *testing.T) {
 	}
 }
 
+// TestUploadRejectsUnsupportedExtension kiểm tra từ chối extension không hợp lệ.
 func TestUploadRejectsUnsupportedExtension(t *testing.T) {
 	router := NewRouter(Config{
 		RawUploadDir: t.TempDir(),
@@ -95,6 +100,8 @@ func TestUploadRejectsUnsupportedExtension(t *testing.T) {
 	}
 }
 
+// TestUploadRemovesSavedFileWhenEnqueueFails kiểm tra file raw bị xoá
+// khi enqueue thất bại (tránh rác).
 func TestUploadRemovesSavedFileWhenEnqueueFails(t *testing.T) {
 	rawDir := t.TempDir()
 	store := status.NewFakeStore()
@@ -124,6 +131,7 @@ func TestUploadRemovesSavedFileWhenEnqueueFails(t *testing.T) {
 	}
 }
 
+// TestStatusReturnsRecord kiểm tra GET /api/videos/:id/status trả về đúng trạng thái.
 func TestStatusReturnsRecord(t *testing.T) {
 	store := status.NewFakeStore()
 	if err := store.Set(context.Background(), status.Record{
@@ -158,6 +166,7 @@ func TestStatusReturnsRecord(t *testing.T) {
 	}
 }
 
+// TestStatusMissingReturns404 kiểm tra GET video_id không tồn tại trả về 404.
 func TestStatusMissingReturns404(t *testing.T) {
 	router := NewRouter(Config{
 		RawUploadDir: t.TempDir(),
@@ -176,6 +185,7 @@ func TestStatusMissingReturns404(t *testing.T) {
 	}
 }
 
+// multipartBody tạo multipart form data body để test upload.
 func multipartBody(t *testing.T, field string, filename string, content string) (*bytes.Buffer, string) {
 	t.Helper()
 	body := &bytes.Buffer{}
@@ -193,6 +203,7 @@ func multipartBody(t *testing.T, field string, filename string, content string) 
 	return body, writer.FormDataContentType()
 }
 
+// fakeQueue giả lập Enqueuer để test không cần Asynq thật.
 type fakeQueue struct {
 	payload tasks.EncodeHLSPayload
 	err     error

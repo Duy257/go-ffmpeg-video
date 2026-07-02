@@ -7,6 +7,7 @@ import (
 	"github.com/hibiken/asynq"
 )
 
+// TestNewEncodeHLSTask kiểm tra tạo Asynq task đúng loại và payload.
 func TestNewEncodeHLSTask(t *testing.T) {
 	payload := EncodeHLSPayload{
 		VideoID:   "video-1",
@@ -31,6 +32,7 @@ func TestNewEncodeHLSTask(t *testing.T) {
 	}
 }
 
+// TestDecodeEncodeHLSPayload kiểm tra giải mã payload từ task.
 func TestDecodeEncodeHLSPayload(t *testing.T) {
 	task, err := NewEncodeHLSTask(EncodeHLSPayload{
 		VideoID:   "video-2",
@@ -50,6 +52,7 @@ func TestDecodeEncodeHLSPayload(t *testing.T) {
 	}
 }
 
+// TestDecodeEncodeHLSPayloadRejectsInvalidJSON kiểm tra xử lý JSON không hợp lệ.
 func TestDecodeEncodeHLSPayloadRejectsInvalidJSON(t *testing.T) {
 	task := asynq.NewTask(TypeEncodeHLS, []byte("{"))
 

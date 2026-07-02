@@ -1,3 +1,4 @@
+// Package api cung cấp HTTP handlers cho upload video, tra cứu trạng thái, và phục vụ HLS.
 package api
 
 import (
@@ -15,27 +16,33 @@ import (
 	"go-ffmpeg/internal/tasks"
 )
 
+// Config chứa các thành phần phụ thuộc cho API handlers.
 type Config struct {
-	RawUploadDir string
-	HLSOutputDir string
-	StatusStore  status.Store
-	Queue        tasks.Enqueuer
+	RawUploadDir string        // Thư mục lưu file upload
+	HLSOutputDir string        // Thư mục chứa HLS output
+	StatusStore  status.Store  // Store đọc/ghi trạng thái video
+	Queue        tasks.Enqueuer // Hàng đợi encode task
 }
 
+// UploadResponse trả về sau khi upload thành công.
 type UploadResponse struct {
-	VideoID   string `json:"video_id"`
-	Status    string `json:"status"`
-	StatusURL string `json:"status_url"`
-	StreamURL string `json:"stream_url"`
+	VideoID   string `json:"video_id"`   // ID của video vừa upload
+	Status    string `json:"status"`     // Trạng thái hiện tại (queued)
+	StatusURL string `json:"status_url"` // URL để poll trạng thái
+	StreamURL string `json:"stream_url"` // URL master.m3u8 khi ready
 }
 
+// StatusResponse trả về khi tra cứu trạng thái video.
 type StatusResponse struct {
-	VideoID   string `json:"video_id"`
-	Status    string `json:"status"`
-	StreamURL string `json:"stream_url"`
-	Error     string `json:"error"`
+	VideoID   string `json:"video_id"`   // ID video
+	Status    string `json:"status"`     // queued | processing | ready | failed
+	StreamURL string `json:"stream_url"` // Đường dẫn master.m3u8
+	Error     string `json:"error"`      // Thông báo lỗi (nếu failed)
 }
 
+// uploadHandler xử lý POST /api/upload.
+// Luồng: validate → sinh UUID → lưu file → ghi trạng thái queued → enqueue → trả về response.
+// Nếu có lỗi sau khi lưu file, tự động xoá file để tránh rác.
 func uploadHandler(cfg Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		file, err := c.FormFile("video")
@@ -44,6 +51,7 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 			return
 		}
 
+		// Kiểm tra extension được hỗ trợ (chỉ validate cơ bản, không kiểm tra magic number)
 		ext := strings.ToLower(filepath.Ext(file.Filename))
 		if !supportedExtension(ext) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported video extension"})
@@ -56,6 +64,7 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 		inputPath := filepath.Join(cfg.RawUploadDir, videoID+ext)
 		outputDir := filepath.Join(cfg.HLSOutputDir, videoID)
 
+		// Đảm bảo thư mục đầu vào và đầu ra tồn tại
 		if err := os.MkdirAll(cfg.RawUploadDir, 0755); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to prepare upload directory"})
 			return
@@ -69,6 +78,7 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 			return
 		}
 
+		// Ghi trạng thái queued vào Redis
 		record := status.Record{
 			VideoID:   videoID,
 			State:     status.Queued,
@@ -77,11 +87,12 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 			UpdatedAt: time.Now().UTC(),
 		}
 		if err := cfg.StatusStore.Set(c.Request.Context(), record); err != nil {
-			_ = os.Remove(inputPath)
+			_ = os.Remove(inputPath) // Xoá file nếu ghi status lỗi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to write status"})
 			return
 		}
 
+		// Đẩy task encode vào hàng đợi Asynq
 		err = cfg.Queue.Enqueue(c.Request.Context(), tasks.EncodeHLSPayload{
 			VideoID:   videoID,
 			InputPath: inputPath,
@@ -109,6 +120,8 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 	}
 }
 
+// statusHandler xử lý GET /api/videos/:id/status.
+// Trả về thông tin trạng thái video, 404 nếu không tìm thấy.
 func statusHandler(cfg Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		videoID := c.Param("id")
@@ -130,6 +143,8 @@ func statusHandler(cfg Config) gin.HandlerFunc {
 	}
 }
 
+// supportedExtension kiểm tra xem extension file video có được hỗ trợ không.
+// MVP chỉ validate extension, chưa kiểm tra MIME hay magic number.
 func supportedExtension(ext string) bool {
 	switch ext {
 	case ".mp4", ".mov", ".mkv", ".webm":

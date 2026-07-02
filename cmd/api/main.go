@@ -1,3 +1,5 @@
+// Package main — API service cho go-ffmpeg.
+// Khởi tạo Redis client, Asynq client, và Gin server.
 package main
 
 import (
@@ -15,11 +17,13 @@ import (
 func main() {
 	cfg := config.Load()
 
+	// Kết nối Redis dùng chung cho cả status store và Asynq queue
 	redisClient := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
 	statusStore := status.NewRedisStore(redisClient)
 	asynqClient := asynq.NewClient(asynq.RedisClientOpt{Addr: cfg.RedisAddr})
 	defer asynqClient.Close()
 
+	// Gắn kết router với các dependencies
 	router := api.NewRouter(api.Config{
 		RawUploadDir: cfg.RawUploadDir,
 		HLSOutputDir: cfg.HLSOutputDir,

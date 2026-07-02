@@ -1,3 +1,5 @@
+// Package main — Worker service cho go-ffmpeg.
+// Lắng nghe Asynq queue, xử lý encode HLS, cập nhật trạng thái Redis.
 package main
 
 import (
@@ -15,20 +17,23 @@ import (
 func main() {
 	cfg := config.Load()
 
+	// Kết nối Redis dùng chung cho status store và Asynq server
 	redisClient := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
 	statusStore := status.NewRedisStore(redisClient)
 	handler := worker.NewHandler(statusStore)
 
+	// Cấu hình Asynq server với số lượng worker đồng thời
 	server := asynq.NewServer(
 		asynq.RedisClientOpt{Addr: cfg.RedisAddr},
 		asynq.Config{
 			Concurrency: cfg.WorkerConcurrency,
 			Queues: map[string]int{
-				tasks.QueueVideo: 1,
+				tasks.QueueVideo: 1, // Ưu tiên 1 cho queue video
 			},
 		},
 	)
 
+	// Đăng ký handler cho task encode HLS
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(tasks.TypeEncodeHLS, handler.HandleEncodeHLS)
 
