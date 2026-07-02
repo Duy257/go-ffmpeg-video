@@ -1,0 +1,257 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Go FFmpeg HLS API",
+    "description": "API for asynchronous video upload and HLS encoding with FFmpeg. Supports 360p/720p ABR ladder.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    { "url": "http://localhost:8080", "description": "Local development" }
+  ],
+  "paths": {
+    "/api/upload": {
+      "post": {
+        "summary": "Upload video file và đưa vào hàng đợi encode",
+        "operationId": "uploadVideo",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["video"],
+                "properties": {
+                  "video": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "File video. Supported extensions: .mp4, .mov, .mkv, .webm"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upload thành công, video đang chờ encode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Thiếu file video hoặc extension không hỗ trợ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Lỗi server (lưu file, ghi Redis, enqueue)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/videos/{videoId}/status": {
+      "get": {
+        "summary": "Tra cứu trạng thái encode của video",
+        "operationId": "getVideoStatus",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "UUID của video (từ response upload)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trạng thái video hiện tại",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Video ID không tồn tại",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "500": {
+            "description": "Lỗi đọc Redis",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hls/{videoId}/master.m3u8": {
+      "get": {
+        "summary": "Master HLS playlist (khi status = ready)",
+        "operationId": "getMasterPlaylist",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Master playlist HLS",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "404": { "description": "Chưa encode hoặc video ID không tồn tại" }
+        }
+      }
+    },
+    "/hls/{videoId}/360p/index.m3u8": {
+      "get": {
+        "summary": "Variant playlist 360p",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Variant playlist 360p",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hls/{videoId}/720p/index.m3u8": {
+      "get": {
+        "summary": "Variant playlist 720p",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Variant playlist 720p",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "UploadResponse": {
+        "type": "object",
+        "required": ["video_id", "status", "status_url", "stream_url"],
+        "properties": {
+          "video_id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "550e8400-e29b-41d4-a716-446655440000",
+            "description": "UUID định danh video"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["queued"],
+            "example": "queued",
+            "description": "Luôn là 'queued' ngay sau upload"
+          },
+          "status_url": {
+            "type": "string",
+            "example": "/api/videos/550e8400-e29b-41d4-a716-446655440000/status",
+            "description": "Relative URL để poll trạng thái"
+          },
+          "stream_url": {
+            "type": "string",
+            "example": "/hls/550e8400-e29b-41d4-a716-446655440000/master.m3u8",
+            "description": "Relative URL master.m3u8 (dùng khi status = ready)"
+          }
+        }
+      },
+      "StatusResponse": {
+        "type": "object",
+        "required": ["video_id", "status", "stream_url", "error"],
+        "properties": {
+          "video_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID định danh video"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["queued", "processing", "ready", "failed"],
+            "example": "processing",
+            "description": "Trạng thái hiện tại"
+          },
+          "stream_url": {
+            "type": "string",
+            "description": "Relative URL master.m3u8"
+          },
+          "error": {
+            "type": "string",
+            "description": "Thông báo lỗi (rỗng nếu không lỗi)",
+            "example": "ffmpeg failed: exit status 1: ..."
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Mô tả lỗi",
+            "example": "video file is required"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    { "name": "Upload", "description": "Upload video" },
+    { "name": "Status", "description": "Tra cứu trạng thái" },
+    { "name": "HLS", "description": "Phục vụ HLS" }
+  ]
+}
