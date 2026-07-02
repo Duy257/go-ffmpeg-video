@@ -1,0 +1,33 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    command: ["/app/api"]
+    environment:
+      HTTP_ADDR: ":8080"
+      REDIS_ADDR: "redis:6379"
+      RAW_UPLOAD_DIR: "/data/raw_uploads"
+      HLS_OUTPUT_DIR: "/data/hls_streams"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    depends_on:
+      - redis
+
+  worker:
+    build: .
+    command: ["/app/worker"]
+    environment:
+      REDIS_ADDR: "redis:6379"
+      RAW_UPLOAD_DIR: "/data/raw_uploads"
+      HLS_OUTPUT_DIR: "/data/hls_streams"
+      WORKER_CONCURRENCY: "2"
+    volumes:
+      - ./data:/data
+    depends_on:
+      - redis
