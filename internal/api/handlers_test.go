@@ -1,0 +1,204 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go-ffmpeg/internal/status"
+	"go-ffmpeg/internal/tasks"
+)
+
+func TestUploadQueuesVideo(t *testing.T) {
+	rawDir := t.TempDir()
+	hlsDir := t.TempDir()
+	store := status.NewFakeStore()
+	queue := &fakeQueue{}
+	router := NewRouter(Config{
+		RawUploadDir: rawDir,
+		HLSOutputDir: hlsDir,
+		StatusStore:  store,
+		Queue:        queue,
+	})
+
+	body, contentType := multipartBody(t, "video", "movie.mp4", "video-bytes")
+	req := httptest.NewRequest(http.MethodPost, "/api/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var response UploadResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if response.VideoID == "" {
+		t.Fatal("video_id empty")
+	}
+	if response.Status != string(status.Queued) {
+		t.Fatalf("status = %q, want queued", response.Status)
+	}
+	if response.StreamURL != "/hls/"+response.VideoID+"/master.m3u8" {
+		t.Fatalf("stream_url = %q", response.StreamURL)
+	}
+	if queue.payload.VideoID != response.VideoID {
+		t.Fatalf("queued video id = %q, want %q", queue.payload.VideoID, response.VideoID)
+	}
+	if !strings.HasPrefix(queue.payload.InputPath, rawDir) {
+		t.Fatalf("input path = %q, want under %q", queue.payload.InputPath, rawDir)
+	}
+	if filepath.Ext(queue.payload.InputPath) != ".mp4" {
+		t.Fatalf("input ext = %q, want .mp4", filepath.Ext(queue.payload.InputPath))
+	}
+	if _, err := os.Stat(queue.payload.InputPath); err != nil {
+		t.Fatalf("saved upload missing: %v", err)
+	}
+
+	record, err := store.Get(context.Background(), response.VideoID)
+	if err != nil {
+		t.Fatalf("status Get() error = %v", err)
+	}
+	if record.State != status.Queued {
+		t.Fatalf("record state = %q, want queued", record.State)
+	}
+}
+
+func TestUploadRejectsUnsupportedExtension(t *testing.T) {
+	router := NewRouter(Config{
+		RawUploadDir: t.TempDir(),
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  status.NewFakeStore(),
+		Queue:        &fakeQueue{},
+	})
+
+	body, contentType := multipartBody(t, "video", "movie.exe", "not-video")
+	req := httptest.NewRequest(http.MethodPost, "/api/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestUploadRemovesSavedFileWhenEnqueueFails(t *testing.T) {
+	rawDir := t.TempDir()
+	store := status.NewFakeStore()
+	router := NewRouter(Config{
+		RawUploadDir: rawDir,
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  store,
+		Queue:        &fakeQueue{err: errors.New("queue down")},
+	})
+
+	body, contentType := multipartBody(t, "video", "movie.mp4", "video")
+	req := httptest.NewRequest(http.MethodPost, "/api/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	entries, err := os.ReadDir(rawDir)
+	if err != nil {
+		t.Fatalf("ReadDir() error = %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("raw dir entries = %d, want 0", len(entries))
+	}
+}
+
+func TestStatusReturnsRecord(t *testing.T) {
+	store := status.NewFakeStore()
+	if err := store.Set(context.Background(), status.Record{
+		VideoID:   "video-1",
+		State:     status.Ready,
+		StreamURL: "/hls/video-1/master.m3u8",
+		Error:     "",
+	}); err != nil {
+		t.Fatalf("Set() error = %v", err)
+	}
+	router := NewRouter(Config{
+		RawUploadDir: t.TempDir(),
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  store,
+		Queue:        &fakeQueue{},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/videos/video-1/status", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var response StatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if response.Status != "ready" {
+		t.Fatalf("status = %q, want ready", response.Status)
+	}
+}
+
+func TestStatusMissingReturns404(t *testing.T) {
+	router := NewRouter(Config{
+		RawUploadDir: t.TempDir(),
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  status.NewFakeStore(),
+		Queue:        &fakeQueue{},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/videos/missing/status", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func multipartBody(t *testing.T, field string, filename string, content string) (*bytes.Buffer, string) {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile(field, filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile() error = %v", err)
+	}
+	if _, err := part.Write([]byte(content)); err != nil {
+		t.Fatalf("part.Write() error = %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("writer.Close() error = %v", err)
+	}
+	return body, writer.FormDataContentType()
+}
+
+type fakeQueue struct {
+	payload tasks.EncodeHLSPayload
+	err     error
+}
+
+func (q *fakeQueue) Enqueue(ctx context.Context, payload tasks.EncodeHLSPayload) error {
+	q.payload = payload
+	return q.err
+}
