@@ -65,6 +65,32 @@
         }
       }
     },
+    "/api/videos": {
+      "get": {
+        "summary": "Danh sách video đã upload, mới nhất trước",
+        "operationId": "listVideos",
+        "responses": {
+          "200": {
+            "description": "Danh sách video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListVideosResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Lỗi đọc catalog",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/videos/{videoId}/status": {
       "get": {
         "summary": "Tra cứu trạng thái encode của video",
@@ -233,6 +259,31 @@
             "type": "string",
             "description": "Thông báo lỗi (rỗng nếu không lỗi)",
             "example": "ffmpeg failed: exit status 1: ..."
+          }
+        }
+      },
+      "VideoResponse": {
+        "type": "object",
+        "required": ["video_id", "filename", "status", "status_url", "stream_url", "error", "uploaded_at", "updated_at", "size_bytes"],
+        "properties": {
+          "video_id": { "type": "string", "format": "uuid" },
+          "filename": { "type": "string", "example": "movie.mp4" },
+          "status": { "type": "string", "enum": ["queued", "processing", "ready", "failed"] },
+          "status_url": { "type": "string" },
+          "stream_url": { "type": "string" },
+          "error": { "type": "string" },
+          "uploaded_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "size_bytes": { "type": "integer", "format": "int64" }
+        }
+      },
+      "ListVideosResponse": {
+        "type": "object",
+        "required": ["videos"],
+        "properties": {
+          "videos": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/VideoResponse" }
           }
         }
       },

@@ -27,6 +27,14 @@ Example response:
 }
 ```
 
+## List Uploaded Videos
+
+```powershell
+curl.exe http://localhost:8080/api/videos
+```
+
+The response is sorted newest-first and includes `stream_url` for videos that are ready to play.
+
 ## Poll Status
 
 ```powershell

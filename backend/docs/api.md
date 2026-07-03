@@ -98,7 +98,53 @@ const data = await res.json();
 
 ---
 
-## 2. Tra cứu trạng thái
+## 2. List Uploaded Videos
+
+Frontend uses this endpoint to hydrate the uploaded video list when the app loads.
+
+**Endpoint:** `GET /api/videos`
+
+**Response `200`:**
+
+```json
+{
+  "videos": [
+    {
+      "video_id": "550e8400-e29b-41d4-a716-446655440000",
+      "filename": "movie.mp4",
+      "status": "ready",
+      "status_url": "/api/videos/550e8400-e29b-41d4-a716-446655440000/status",
+      "stream_url": "/hls/550e8400-e29b-41d4-a716-446655440000/master.m3u8",
+      "error": "",
+      "uploaded_at": "2026-07-03T06:00:00Z",
+      "updated_at": "2026-07-03T06:01:00Z",
+      "size_bytes": 123456
+    }
+  ]
+}
+```
+
+Videos are sorted by `uploaded_at`, newest first.
+
+**Response `200` when no videos exist:**
+
+```json
+{
+  "videos": []
+}
+```
+
+**Response `500`:**
+
+```json
+{
+  "error": "failed to list videos"
+}
+```
+
+---
+
+## 3. Tra cứu trạng thái
 
 Poll endpoint để kiểm tra trạng thái encode của video.
 
@@ -189,7 +235,7 @@ async function waitForReady(statusUrl) {
 
 ---
 
-## 3. Phát HLS
+## 4. Phát HLS
 
 Sau khi status = `ready`, frontend có thể phát video bằng HLS player.
 
@@ -241,7 +287,7 @@ File structure trên server:
 
 ---
 
-## 4. CORS
+## 5. CORS
 
 All endpoints hỗ trợ CORS:
 - `Access-Control-Allow-Origin: *`
@@ -250,7 +296,7 @@ All endpoints hỗ trợ CORS:
 
 ---
 
-## 5. Error codes
+## 6. Error codes
 
 | HTTP Status | Ý nghĩa |
 |-------------|---------|
@@ -261,7 +307,7 @@ All endpoints hỗ trợ CORS:
 
 ---
 
-## 6. Encode Specs
+## 7. Encode Specs
 
 ABR ladder cố định:
 
