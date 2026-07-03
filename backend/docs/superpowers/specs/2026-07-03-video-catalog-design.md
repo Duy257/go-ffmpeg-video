@@ -45,6 +45,14 @@ Redis keys:
 
 The sorted set lets `GET /api/videos` return videos newest-first without scanning Redis keys.
 
+Store contract:
+
+- `Set(ctx, record)` upserts the hash. When `record.UploadedAt` is present, it also adds the video ID to `videos:index` using `uploaded_at` as the score.
+- `Get(ctx, videoID)` reads one record and returns `ErrNotFound` when the hash does not exist.
+- `List(ctx)` reads `videos:index` newest-first and fetches each referenced hash.
+
+This keeps upload-created records in the catalog while allowing worker fallback status records to remain unlisted if they do not have upload metadata.
+
 ## API Design
 
 ### Upload
@@ -125,10 +133,11 @@ Upload flow:
 1. Validate multipart field and file extension.
 2. Generate `video_id`, `status_url`, and `stream_url`.
 3. Save the raw file to disk.
-4. Write a full Redis record with state `queued`.
-5. Add the video ID to `videos:index`.
-6. Enqueue the HLS encode task.
-7. Return the existing upload response.
+4. Write a full Redis record with state `queued`; the store also adds the video ID to `videos:index`.
+5. Enqueue the HLS encode task.
+6. Return the existing upload response.
+
+Redis writes for the hash and sorted-set index should run through one store call. The Redis implementation should use a pipeline or transaction pipeline so API handlers have one success or failure result for metadata persistence.
 
 Worker flow:
 
@@ -137,7 +146,7 @@ Worker flow:
 3. Preserve upload metadata while updating `State`, `Error`, and `UpdatedAt`.
 4. Set `processing`, run FFmpeg, then set `ready` or `failed`.
 
-If the worker cannot read existing metadata, it may still write a status-only fallback record with `video_id`, `stream_url`, and timestamps. Normal upload-created records should keep complete metadata.
+If the worker cannot read existing metadata, it may still write a status-only fallback record with `video_id`, `stream_url`, and timestamps. That fallback record should not be added to `videos:index` because it lacks filename, size, and upload time. Normal upload-created records should keep complete metadata and remain listed.
 
 ## Error Handling
 
@@ -146,6 +155,7 @@ Upload:
 - If saving the file fails, return `500`.
 - If writing Redis metadata fails after saving the file, remove the raw file and return `500`.
 - If enqueue fails after metadata is written, remove the raw file, update the record to `failed`, keep it in the list, and return `500`. Keeping the failed record lets the frontend show the attempted upload and error once listing is refreshed.
+- If the Redis hash write succeeds but index write fails, treat the store call as failed. The handler should still remove the raw file and return `500`; exact cleanup of a partial Redis hash is best effort and not required for the MVP.
 
 List:
 
@@ -166,7 +176,9 @@ Backend unit tests should cover:
 - Upload preserves the current response contract.
 - `GET /api/videos` returns videos newest-first with frontend-ready fields.
 - `GET /api/videos` returns an empty array for no videos.
+- `GET /api/videos` skips stale index entries whose hash is missing.
 - Worker status updates preserve upload metadata.
+- Worker fallback status records without `UploadedAt` are not listed in the catalog.
 - Failed enqueue marks the stored record failed and keeps the video list entry.
 
 Existing tests for upload validation, status lookup, task creation, config, and FFmpeg command construction should continue to pass.
