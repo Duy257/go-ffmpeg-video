@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go-ffmpeg/internal/status"
 	"go-ffmpeg/internal/tasks"
@@ -182,6 +183,149 @@ func TestStatusMissingReturns404(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestUploadStoresVideoMetadata(t *testing.T) {
+	rawDir := t.TempDir()
+	store := status.NewFakeStore()
+	router := NewRouter(Config{
+		RawUploadDir: rawDir,
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  store,
+		Queue:        &fakeQueue{},
+	})
+
+	body, contentType := multipartBody(t, "video", "movie.mp4", "video-bytes")
+	req := httptest.NewRequest(http.MethodPost, "/api/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var response UploadResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	record, err := store.Get(context.Background(), response.VideoID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if record.Filename != "movie.mp4" {
+		t.Fatalf("Filename = %q, want movie.mp4", record.Filename)
+	}
+	if record.SizeBytes != int64(len("video-bytes")) {
+		t.Fatalf("SizeBytes = %d, want %d", record.SizeBytes, len("video-bytes"))
+	}
+	if record.StatusURL != response.StatusURL {
+		t.Fatalf("StatusURL = %q, want %q", record.StatusURL, response.StatusURL)
+	}
+	if record.UploadedAt.IsZero() || record.UpdatedAt.IsZero() {
+		t.Fatalf("timestamps not set: uploaded=%v updated=%v", record.UploadedAt, record.UpdatedAt)
+	}
+}
+
+func TestListVideosReturnsNewestFirst(t *testing.T) {
+	store := status.NewFakeStore()
+	ctx := context.Background()
+	older := time.Date(2026, 7, 3, 9, 0, 0, 0, time.UTC)
+	newer := time.Date(2026, 7, 3, 10, 0, 0, 0, time.UTC)
+	for _, record := range []status.Record{
+		{
+			VideoID:    "old-video",
+			Filename:   "old.mp4",
+			SizeBytes:  100,
+			State:      status.Queued,
+			StatusURL:  "/api/videos/old-video/status",
+			StreamURL:  "/hls/old-video/master.m3u8",
+			UploadedAt: older,
+			UpdatedAt:  older,
+		},
+		{
+			VideoID:    "new-video",
+			Filename:   "new.mp4",
+			SizeBytes:  200,
+			State:      status.Ready,
+			StatusURL:  "/api/videos/new-video/status",
+			StreamURL:  "/hls/new-video/master.m3u8",
+			UploadedAt: newer,
+			UpdatedAt:  newer,
+		},
+	} {
+		if err := store.Set(ctx, record); err != nil {
+			t.Fatalf("Set() error = %v", err)
+		}
+	}
+
+	router := NewRouter(Config{
+		RawUploadDir: t.TempDir(),
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  store,
+		Queue:        &fakeQueue{},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/videos", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var response ListVideosResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if len(response.Videos) != 2 {
+		t.Fatalf("len(videos) = %d, want 2", len(response.Videos))
+	}
+	if response.Videos[0].VideoID != "new-video" || response.Videos[1].VideoID != "old-video" {
+		t.Fatalf("video order = [%s %s]", response.Videos[0].VideoID, response.Videos[1].VideoID)
+	}
+	if response.Videos[0].Status != string(status.Ready) {
+		t.Fatalf("status = %q, want ready", response.Videos[0].Status)
+	}
+}
+
+func TestListVideosReturnsEmptyArray(t *testing.T) {
+	router := NewRouter(Config{
+		RawUploadDir: t.TempDir(),
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  status.NewFakeStore(),
+		Queue:        &fakeQueue{},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/videos", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.String() != `{"videos":[]}` {
+		t.Fatalf("body = %s, want empty videos array", rec.Body.String())
+	}
+}
+
+func TestListVideosStoreErrorReturns500(t *testing.T) {
+	store := status.NewFakeStore()
+	store.ListError(errors.New("redis down"))
+	router := NewRouter(Config{
+		RawUploadDir: t.TempDir(),
+		HLSOutputDir: t.TempDir(),
+		StatusStore:  store,
+		Queue:        &fakeQueue{},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/videos", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
 	}
 }
 

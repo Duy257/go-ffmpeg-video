@@ -40,6 +40,24 @@ type StatusResponse struct {
 	Error     string `json:"error"`      // Thông báo lỗi (nếu failed)
 }
 
+// VideoResponse trả về trong danh sách video.
+type VideoResponse struct {
+	VideoID    string `json:"video_id"`
+	Filename   string `json:"filename"`
+	Status     string `json:"status"`
+	StatusURL  string `json:"status_url"`
+	StreamURL  string `json:"stream_url"`
+	Error      string `json:"error"`
+	UploadedAt string `json:"uploaded_at"`
+	UpdatedAt  string `json:"updated_at"`
+	SizeBytes  int64  `json:"size_bytes"`
+}
+
+// ListVideosResponse trả về từ GET /api/videos.
+type ListVideosResponse struct {
+	Videos []VideoResponse `json:"videos"`
+}
+
 // uploadHandler xử lý POST /api/upload.
 // Luồng: validate → sinh UUID → lưu file → ghi trạng thái queued → enqueue → trả về response.
 // Nếu có lỗi sau khi lưu file, tự động xoá file để tránh rác.
@@ -79,12 +97,17 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 		}
 
 		// Ghi trạng thái queued vào Redis
+		now := time.Now().UTC()
 		record := status.Record{
-			VideoID:   videoID,
-			State:     status.Queued,
-			StreamURL: streamURL,
-			Error:     "",
-			UpdatedAt: time.Now().UTC(),
+			VideoID:    videoID,
+			Filename:   file.Filename,
+			SizeBytes:  file.Size,
+			State:      status.Queued,
+			StatusURL:  statusURL,
+			StreamURL:  streamURL,
+			Error:      "",
+			UploadedAt: now,
+			UpdatedAt:  now,
 		}
 		if err := cfg.StatusStore.Set(c.Request.Context(), record); err != nil {
 			_ = os.Remove(inputPath) // Xoá file nếu ghi status lỗi
@@ -141,6 +164,45 @@ func statusHandler(cfg Config) gin.HandlerFunc {
 			Error:     record.Error,
 		})
 	}
+}
+
+// listVideosHandler xử lý GET /api/videos.
+// Trả về danh sách video mới nhất trước.
+func listVideosHandler(cfg Config) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		records, err := cfg.StatusStore.List(c.Request.Context())
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list videos"})
+			return
+		}
+
+		videos := make([]VideoResponse, 0, len(records))
+		for _, record := range records {
+			videos = append(videos, videoResponse(record))
+		}
+		c.JSON(http.StatusOK, ListVideosResponse{Videos: videos})
+	}
+}
+
+func videoResponse(record status.Record) VideoResponse {
+	return VideoResponse{
+		VideoID:    record.VideoID,
+		Filename:   record.Filename,
+		Status:     string(record.State),
+		StatusURL:  record.StatusURL,
+		StreamURL:  record.StreamURL,
+		Error:      record.Error,
+		UploadedAt: formatAPITime(record.UploadedAt),
+		UpdatedAt:  formatAPITime(record.UpdatedAt),
+		SizeBytes:  record.SizeBytes,
+	}
+}
+
+func formatAPITime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
 }
 
 // supportedExtension kiểm tra xem extension file video có được hỗ trợ không.

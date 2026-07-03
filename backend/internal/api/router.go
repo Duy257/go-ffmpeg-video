@@ -16,6 +16,7 @@ func NewRouter(cfg Config) *gin.Engine {
 	router.Use(hlsHeaders()) // Gắn CORS headers và Content-Type cho HLS files
 
 	router.POST("/api/upload", uploadHandler(cfg))
+	router.GET("/api/videos", listVideosHandler(cfg))
 	router.GET("/api/videos/:id/status", statusHandler(cfg))
 	router.StaticFS("/hls", http.Dir(cfg.HLSOutputDir)) // Phục vụ static HLS files
 
