@@ -72,26 +72,47 @@ export interface Video {
 
 ## Store Changes
 
-Add to `VideoStore` interface:
-```typescript
-hydrate: (videos: Video[]) => void
-```
+Add hydrate call in `VideoProvider` — gọi `listVideos()` khi mount, set state trực tiếp (không expose ra context interface):
 
-Implementation:
 ```typescript
-const hydrate = useCallback((fetched: Video[]) => {
-  setVideos(fetched)
-}, [])
-```
-
-Call in `VideoProvider`:
-```typescript
+// Trong VideoProvider, thêm useEffect:
 useEffect(() => {
-  listVideos().then(res => hydrate(res.videos)).catch(() => {})
+  listVideos().then(res => {
+    setVideos(res.videos)  // replace với server data
+  }).catch(() => {
+    // silent — store stays empty, upload still works
+  })
 }, [])
 ```
 
-Swallow network error on hydrate — if it fails, the store stays empty and upload flow still works.
+Giữ nguyên `VideoStore` interface — `hydrate` không cần public. Effect chạy 1 lần khi Provider mount.
+
+Swallow network error — nếu `listVideos` fail, store giữ empty, upload vẫn hoạt động.
+
+## Helpers
+
+Hai helper nhỏ, zero dependencies:
+
+```typescript
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return ''
+  const units = ['B', 'KB', 'MB', 'GB']
+  const i = Math.floor(Math.log(bytes) / Math.log(1024))
+  return (bytes / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0) + ' ' + units[i]
+}
+
+function formatRelativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return mins + 'm ago'
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return hours + 'h ago'
+  const days = Math.floor(hours / 24)
+  if (days < 7) return days + 'd ago'
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+```
 
 ## UI Changes
 
@@ -128,5 +149,5 @@ filename (truncate)
 |------|--------|
 | `src/types/index.ts` | Modify — add `uploaded_at`, `updated_at`, `size_bytes` to `Video` |
 | `src/api/client.ts` | Modify — add `listVideos()` |
-| `src/hooks/useVideoStore.tsx` | Modify — add `hydrate`, call `listVideos` on mount |
+| `src/hooks/useVideoStore.tsx` | Modify — add `useEffect` với `listVideos` khi mount |
 | `src/components/VideoCard.tsx` | Modify — add file size + relative time display |
