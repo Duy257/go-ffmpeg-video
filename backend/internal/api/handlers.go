@@ -123,13 +123,10 @@ func uploadHandler(cfg Config) gin.HandlerFunc {
 		})
 		if err != nil {
 			_ = os.Remove(inputPath)
-			_ = cfg.StatusStore.Set(c.Request.Context(), status.Record{
-				VideoID:   videoID,
-				State:     status.Failed,
-				StreamURL: streamURL,
-				Error:     "failed to enqueue encode task",
-				UpdatedAt: time.Now().UTC(),
-			})
+			record.State = status.Failed
+			record.Error = "failed to enqueue encode task"
+			record.UpdatedAt = time.Now().UTC()
+			_ = cfg.StatusStore.Set(c.Request.Context(), record)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to enqueue encode task"})
 			return
 		}

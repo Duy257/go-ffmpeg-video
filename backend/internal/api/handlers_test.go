@@ -130,6 +130,23 @@ func TestUploadRemovesSavedFileWhenEnqueueFails(t *testing.T) {
 	if len(entries) != 0 {
 		t.Fatalf("raw dir entries = %d, want 0", len(entries))
 	}
+
+	videos, err := store.List(context.Background())
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(videos) != 1 {
+		t.Fatalf("len(videos) = %d, want 1", len(videos))
+	}
+	if videos[0].State != status.Failed {
+		t.Fatalf("failed enqueue state = %q, want failed", videos[0].State)
+	}
+	if videos[0].Filename != "movie.mp4" {
+		t.Fatalf("filename = %q, want movie.mp4", videos[0].Filename)
+	}
+	if videos[0].Error != "failed to enqueue encode task" {
+		t.Fatalf("error = %q, want failed to enqueue encode task", videos[0].Error)
+	}
 }
 
 // TestStatusReturnsRecord kiểm tra GET /api/videos/:id/status trả về đúng trạng thái.
