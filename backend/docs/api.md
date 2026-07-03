@@ -4,7 +4,7 @@ Base URL: `http://localhost:8080`
 
 ## Overview
 
-Hệ thống gồm 3 endpoints chính: upload video, tra cứu trạng thái, và phục vụ HLS (phát video).
+Hệ thống gồm 4 endpoints chính: upload video, danh sách video, tra cứu trạng thái, và phục vụ HLS (phát video).
 
 Flow dữ liệu:
 ```
@@ -100,7 +100,7 @@ const data = await res.json();
 
 ## 2. List Uploaded Videos
 
-Frontend uses this endpoint to hydrate the uploaded video list when the app loads.
+Frontend dùng endpoint này để hydrate danh sách video khi app load.
 
 **Endpoint:** `GET /api/videos`
 
@@ -124,6 +124,18 @@ Frontend uses this endpoint to hydrate the uploaded video list when the app load
 }
 ```
 
+| Field | Type | Description |
+|-------|------|-------------|
+| `video_id` | string | UUID v4 định danh video |
+| `filename` | string | Tên file gốc lúc upload |
+| `status` | string | `queued` \| `processing` \| `ready` \| `failed` |
+| `status_url` | string | URL để poll trạng thái (relative) |
+| `stream_url` | string | URL master.m3u8 khi ready (relative) |
+| `error` | string | Thông báo lỗi (rỗng nếu không lỗi) |
+| `uploaded_at` | string | Thời gian upload (ISO 8601) |
+| `updated_at` | string | Thời gian cập nhật cuối (ISO 8601) |
+| `size_bytes` | integer | Kích thước file gốc (bytes) |
+
 Videos are sorted by `uploaded_at`, newest first.
 
 **Response `200` when no videos exist:**
@@ -140,6 +152,20 @@ Videos are sorted by `uploaded_at`, newest first.
 {
   "error": "failed to list videos"
 }
+```
+
+### List với curl
+
+```powershell
+curl.exe http://localhost:8080/api/videos
+```
+
+### List với JavaScript
+
+```javascript
+const res = await fetch('/api/videos');
+const data = await res.json();
+// data.videos.forEach(v => console.log(v.filename, v.status))
 ```
 
 ---
@@ -303,7 +329,7 @@ All endpoints hỗ trợ CORS:
 | `200` | OK |
 | `400` | Bad request (thiếu file, sai extension) |
 | `404` | Video ID không tồn tại |
-| `500` | Lỗi server (lưu file, ghi Redis, enqueue) |
+| `500` | Lỗi server (lưu file, ghi Redis, enqueue, đọc catalog) |
 
 ---
 

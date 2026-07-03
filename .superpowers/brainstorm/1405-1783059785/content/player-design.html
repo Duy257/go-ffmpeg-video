@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Video Player Design Mockup</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #020617; color: #e2e8f0; font-family: system-ui, sans-serif; display: flex; justify-content: center; padding: 40px; }
+
+  .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 32px; max-width: 900px; width: 100%; }
+
+  h1 { font-size: 24px; margin-bottom: 24px; color: #f8fafc; }
+  h2 { font-size: 16px; margin: 24px 0 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+  h3 { font-size: 14px; margin: 16px 0 8px; color: #cbd5e1; }
+  hr { border: none; border-top: 1px solid #1e293b; margin: 24px 0; }
+
+  /* Mock video player */
+  .player { background: #000; border-radius: 12px; overflow: hidden; position: relative; margin-bottom: 24px; }
+  .player video { width: 100%; display: block; }
+  .player-placeholder { aspect-ratio: 16/9; background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); display: flex; align-items: center; justify-content: center; }
+  .player-placeholder span { font-size: 48px; opacity: 0.3; }
+
+  /* Mock controls */
+  .controls { background: linear-gradient(transparent, rgba(0,0,0,0.85)); position: absolute; bottom: 0; left: 0; right: 0; padding: 40px 16px 12px; display: none; }
+  .player:hover .controls { display: block; }
+  .controls-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .controls-left { display: flex; align-items: center; gap: 12px; }
+  .controls-right { display: flex; align-items: center; gap: 12px; }
+  .btn { background: none; border: none; color: #fff; cursor: pointer; font-size: 18px; padding: 4px; opacity: 0.8; transition: opacity 0.2s; }
+  .btn:hover { opacity: 1; }
+  .btn-sm { font-size: 11px; background: rgba(255,255,255,0.1); padding: 3px 8px; border-radius: 4px; }
+
+  .progress { width: 100%; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; cursor: pointer; position: relative; margin-bottom: 4px; }
+  .progress-fill { height: 100%; background: #22d3ee; border-radius: 2px; width: 35%; position: relative; }
+  .progress-thumb { width: 12px; height: 12px; background: #22d3ee; border-radius: 50%; position: absolute; right: -6px; top: -4px; display: none; }
+  .progress:hover .progress-thumb { display: block; }
+
+  .time { font-size: 12px; color: rgba(255,255,255,0.7); }
+  .volume { display: flex; align-items: center; gap: 6px; }
+  .volume-bar { width: 60px; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; }
+  .volume-fill { height: 100%; background: #fff; border-radius: 2px; width: 70%; }
+
+  /* Quality selector */
+  .quality-menu { position: relative; }
+  .quality-dropdown { position: absolute; bottom: 30px; right: 0; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 4px; display: none; min-width: 120px; }
+  .quality-menu:hover .quality-dropdown { display: block; }
+  .quality-item { display: block; width: 100%; text-align: left; background: none; border: none; color: #94a3b8; padding: 6px 12px; font-size: 13px; cursor: pointer; border-radius: 4px; }
+  .quality-item:hover { background: #334155; color: #fff; }
+  .quality-item.active { color: #22d3ee; }
+  .quality-item .sub { font-size: 11px; color: #64748b; margin-left: 4px; }
+
+  /* Info overlay */
+  .info-overlay { position: absolute; top: 12px; right: 12px; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); padding: 8px 12px; border-radius: 8px; font-size: 11px; color: #94a3b8; display: none; }
+  .info-overlay .label { color: #64748b; }
+  .info-overlay .value { color: #e2e8f0; }
+  .player:hover .info-overlay { display: block; }
+  .info-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+
+  /* Features grid */
+  .features { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .feature { background: #1e293b; border-radius: 10px; padding: 16px; border: 1px solid #334155; }
+  .feature h4 { font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .feature p { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+  .badge { display: inline-block; background: #22d3ee/20; color: #22d3ee; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(34, 211, 238, 0.1); }
+
+  /* Player comparison */
+  .comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+  .version { background: #1e293b; border-radius: 10px; padding: 16px; border: 1px solid #334155; }
+  .version.current { border-color: #64748b; }
+  .version.new { border-color: #22d3ee; }
+  .version h4 { font-size: 13px; margin-bottom: 8px; }
+  .version ul { list-style: none; font-size: 12px; color: #94a3b8; }
+  .version li { padding: 3px 0; display: flex; align-items: center; gap: 4px; }
+
+  .pill { display: inline-block; background: rgba(34, 211, 238, 0.1); color: #22d3ee; font-size: 10px; padding: 2px 8px; border-radius: 10px; }
+  .pill-new { background: rgba(34, 211, 238, 0.15); color: #22d3ee; }
+  .pill-info { background: rgba(99, 102, 241, 0.15); color: #818cf8; }
+  .pill-warn { background: rgba(251, 191, 36, 0.15); color: #fbbf24; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🎬 Video Player Redesign — video.js</h1>
+
+  <h2>Player Mockup</h2>
+  <div class="player">
+    <div class="player-placeholder"><span>🎞️ HLS Video Player</span></div>
+    <div class="controls">
+      <div class="progress"><div class="progress-fill"><div class="progress-thumb"></div></div></div>
+      <div class="controls-top">
+        <div class="controls-left">
+          <button class="btn">⏸</button>
+          <span class="time">1:23 / 5:47</span>
+        </div>
+        <div class="controls-right">
+          <div class="volume">
+            <span class="btn">🔊</span>
+            <div class="volume-bar"><div class="volume-fill"></div></div>
+          </div>
+          <button class="btn">⏺</button>
+          <div class="quality-menu">
+            <button class="btn">⚙️</button>
+            <div class="quality-dropdown">
+              <button class="quality-item active">720p <span class="sub">1280×720</span></button>
+              <button class="quality-item">360p <span class="sub">640×360</span></button>
+              <button class="quality-item">Auto</button>
+            </div>
+          </div>
+          <button class="btn">⛶</button>
+        </div>
+      </div>
+    </div>
+    <div class="info-overlay">
+      <div class="info-grid">
+        <span class="label">Resolution</span><span class="value">1280×720</span>
+        <span class="label">Bitrate</span><span class="value">2800 kbps</span>
+        <span class="label">Duration</span><span class="value">05:47</span>
+        <span class="label">Format</span><span class="value">HLS (H.264)</span>
+      </div>
+    </div>
+  </div>
+
+  <h2>Comparison: Before vs After</h2>
+  <div class="comparison">
+    <div class="version current">
+      <h4>Current (hls.js + native controls)</h4>
+      <ul>
+        <li>❌ <span>Native browser controls</span></li>
+        <li>❌ <span>No quality selector</span></li>
+        <li>❌ <span>No video info display</span></li>
+        <li>❌ <span>No PiP / shortcuts</span></li>
+        <li>✅ <span>hls.js error handling</span></li>
+      </ul>
+    </div>
+    <div class="version new">
+      <h4>New (video.js + custom skin)</h4>
+      <ul>
+        <li>✅ <span>Custom controls overlay</span></li>
+        <li>✅ <span>Quality selector (360p/720p/Auto)</span></li>
+        <li>✅ <span>Info overlay (res, bitrate, duration)</span></li>
+        <li>✅ <span>Keyboard shortcuts + PiP</span></li>
+        <li>✅ <span>video.js skin + theming</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Architecture</h2>
+  <div class="features">
+    <div class="feature">
+      <h4>📦 video.js Core</h4>
+      <p><span class="badge">npm i video.js</span><br>
+      video.js v8+ includes HLS playback via @videojs/http-streaming.<br>
+      Built-in controls API, plugin system, skin support.</p>
+    </div>
+    <div class="feature">
+      <h4>🎯 Quality Levels Plugin</h4>
+      <p><span class="badge">npm i videojs-contrib-quality-levels</span><br>
+      Provides <code>player.qualityLevels()</code> to enumerate & select HLS variants (360p/720p).</p>
+    </div>
+    <div class="feature">
+      <h4>🎨 Custom Skin</h4>
+      <p>Override video.js CSS with Tailwind-compatible dark theme. Custom control bar layout, progress bar, buttons, quality dropdown styled to match app.</p>
+    </div>
+    <div class="feature">
+      <h4>ℹ️ Info Overlay</h4>
+      <p>Read <code>videoDimensions</code>, <code>bitrateInfo</code> from HLS playlist. Display resolution, bitrate, duration, codec via overlay on hover.</p>
+    </div>
+  </div>
+
+  <hr>
+
+  <h2>Component Structure</h2>
+  <pre style="background:#1e293b; padding:12px; border-radius:8px; font-size:12px; color:#94a3b8; line-height:1.6">
+VideoPlayer (refactored)
+├── video.js instance
+├── Controls (custom skin)
+│   ├── PlayPauseBtn
+│   ├── ProgressBar (time + scrub)
+│   ├── TimeDisplay (current / duration)
+│   ├── VolumeControl
+│   ├── QualitySelector (360p / 720p / Auto)
+│   └── FullscreenBtn + PiP Btn
+├── InfoOverlay (resolution, bitrate, duration)
+└── ErrorOverlay (retry on fatal error)</pre>
+
+  <hr>
+
+  <h2>Dependencies</h2>
+  <div style="background:#1e293b; padding:12px; border-radius:8px; font-size:12px; color:#94a3b8;">
+    video.js ^8.x — core player<br>
+    @types/video.js — TypeScript types (devDep)<br>
+    videojs-contrib-quality-levels ^4.x — HLS quality levels plugin
+  </div>
+
+  <hr>
+
+  <h2>Keyboard Shortcuts</h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; font-size:12px; color:#94a3b8;">
+    <span>Space / K</span><span style="color:#e2e8f0;">Play / Pause</span>
+    <span>← / →</span><span style="color:#e2e8f0;">Seek ±5s</span>
+    <span>↑ / ↓</span><span style="color:#e2e8f0;">Volume ±10%</span>
+    <span>F</span><span style="color:#e2e8f0;">Fullscreen</span>
+    <span>M</span><span style="color:#e2e8f0;">Mute / Unmute</span>
+  </div>
+
+</div>
+</body>
+</html>
