@@ -60,12 +60,16 @@ function UploadZone() {
 
     try {
       const res = await uploadVideo(file, setProgress)
+      const now = new Date().toISOString()
       const video: Video = {
         video_id: res.video_id,
         filename: file.name,
         status: res.status,
         status_url: res.status_url,
         stream_url: res.stream_url,
+        uploaded_at: now,
+        updated_at: now,
+        size_bytes: file.size,
       }
       addVideo(video)
       setLastUploaded(video)
