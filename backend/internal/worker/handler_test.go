@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/hibiken/asynq"
 
@@ -96,6 +97,91 @@ func TestHandleEncodeHLSFailureKeepsRawUpload(t *testing.T) {
 	// File raw KHÔNG được xoá khi encode thất bại
 	if _, statErr := os.Stat(inputPath); statErr != nil {
 		t.Fatalf("raw file was removed on failure: %v", statErr)
+	}
+}
+
+func TestHandleEncodeHLSPreservesUploadMetadata(t *testing.T) {
+	ctx := context.Background()
+	rawDir := t.TempDir()
+	outputDir := t.TempDir()
+	inputPath := filepath.Join(rawDir, "video.mp4")
+	if err := os.WriteFile(inputPath, []byte("video"), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	uploadedAt := time.Date(2026, 7, 3, 9, 0, 0, 0, time.UTC)
+	store := status.NewFakeStore()
+	if err := store.Set(ctx, status.Record{
+		VideoID:    "video-1",
+		Filename:   "movie.mp4",
+		SizeBytes:  123,
+		State:      status.Queued,
+		StatusURL:  "/api/videos/video-1/status",
+		StreamURL:  "/hls/video-1/master.m3u8",
+		UploadedAt: uploadedAt,
+		UpdatedAt:  uploadedAt,
+	}); err != nil {
+		t.Fatalf("Set() error = %v", err)
+	}
+
+	handler := Handler{StatusStore: store, FFmpeg: &fakeRunner{}}
+	task := mustTask(t, tasks.EncodeHLSPayload{
+		VideoID:   "video-1",
+		InputPath: inputPath,
+		OutputDir: outputDir,
+	})
+
+	if err := handler.HandleEncodeHLS(ctx, task); err != nil {
+		t.Fatalf("HandleEncodeHLS() error = %v", err)
+	}
+
+	record, err := store.Get(ctx, "video-1")
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if record.State != status.Ready {
+		t.Fatalf("state = %q, want ready", record.State)
+	}
+	if record.Filename != "movie.mp4" || record.SizeBytes != 123 || !record.UploadedAt.Equal(uploadedAt) {
+		t.Fatalf("metadata not preserved: %#v", record)
+	}
+
+	videos, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(videos) != 1 || videos[0].VideoID != "video-1" {
+		t.Fatalf("listed videos = %#v, want video-1", videos)
+	}
+}
+
+func TestHandleEncodeHLSFallbackRecordIsNotListed(t *testing.T) {
+	ctx := context.Background()
+	rawDir := t.TempDir()
+	outputDir := t.TempDir()
+	inputPath := filepath.Join(rawDir, "video.mp4")
+	if err := os.WriteFile(inputPath, []byte("video"), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	store := status.NewFakeStore()
+	handler := Handler{StatusStore: store, FFmpeg: &fakeRunner{}}
+	task := mustTask(t, tasks.EncodeHLSPayload{
+		VideoID:   "fallback-video",
+		InputPath: inputPath,
+		OutputDir: outputDir,
+	})
+
+	if err := handler.HandleEncodeHLS(ctx, task); err != nil {
+		t.Fatalf("HandleEncodeHLS() error = %v", err)
+	}
+
+	videos, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(videos) != 0 {
+		t.Fatalf("len(videos) = %d, want 0 for fallback record", len(videos))
 	}
 }
 

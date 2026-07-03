@@ -33,6 +33,23 @@ func NewHandler(store status.Store) Handler {
 	}
 }
 
+// statusRecord trả về status.Record kế thừa metadata từ record cũ
+// nếu đã tồn tại, hoặc tạo record fallback nếu chưa có.
+func (h Handler) statusRecord(ctx context.Context, videoID string, state status.VideoState, streamURL string, message string) status.Record {
+	record, err := h.StatusStore.Get(ctx, videoID)
+	if err != nil {
+		record = status.Record{
+			VideoID:   videoID,
+			StreamURL: streamURL,
+		}
+	}
+	record.State = state
+	record.StreamURL = streamURL
+	record.Error = status.TruncateError(message)
+	record.UpdatedAt = time.Now().UTC()
+	return record
+}
+
 // HandleEncodeHLS là hàm xử lý chính cho task video:encode_hls.
 // Cập nhật trạng thái qua các bước: processing → ready (hoặc failed).
 // Chỉ xoá file raw gốc sau khi encode thành công.
@@ -44,13 +61,7 @@ func (h Handler) HandleEncodeHLS(ctx context.Context, task *asynq.Task) error {
 
 	streamURL := "/hls/" + payload.VideoID + "/master.m3u8"
 	// Bước 1: đánh dấu đang xử lý
-	if err := h.StatusStore.Set(ctx, status.Record{
-		VideoID:   payload.VideoID,
-		State:     status.Processing,
-		StreamURL: streamURL,
-		Error:     "",
-		UpdatedAt: time.Now().UTC(),
-	}); err != nil {
+	if err := h.StatusStore.Set(ctx, h.statusRecord(ctx, payload.VideoID, status.Processing, streamURL, "")); err != nil {
 		return err
 	}
 
@@ -67,24 +78,12 @@ func (h Handler) HandleEncodeHLS(ctx context.Context, task *asynq.Task) error {
 	// Bước 3: thực thi FFmpeg
 	if err := runner.RunHLS(ctx, payload.InputPath, payload.OutputDir); err != nil {
 		// Ghi nhận thất bại nhưng không xoá file raw (giữ lại để debug)
-		_ = h.StatusStore.Set(ctx, status.Record{
-			VideoID:   payload.VideoID,
-			State:     status.Failed,
-			StreamURL: streamURL,
-			Error:     status.TruncateError(err.Error()),
-			UpdatedAt: time.Now().UTC(),
-		})
+		_ = h.StatusStore.Set(ctx, h.statusRecord(ctx, payload.VideoID, status.Failed, streamURL, err.Error()))
 		return err
 	}
 
 	// Bước 4: đánh dấu hoàn thành
-	if err := h.StatusStore.Set(ctx, status.Record{
-		VideoID:   payload.VideoID,
-		State:     status.Ready,
-		StreamURL: streamURL,
-		Error:     "",
-		UpdatedAt: time.Now().UTC(),
-	}); err != nil {
+	if err := h.StatusStore.Set(ctx, h.statusRecord(ctx, payload.VideoID, status.Ready, streamURL, "")); err != nil {
 		return err
 	}
 
