@@ -17,14 +17,13 @@ interface Level {
 }
 
 function VideoPlayer({ video, onClose }: Props) {
-  const videoRef = useRef<HTMLVideoElement>(null)
+  const videoContainerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<ReturnType<typeof videojs> | null>(null)
   const onCloseRef = useRef(onClose)
   const [levels, setLevels] = useState<Level[]>([])
   const [currentLevel, setCurrentLevel] = useState<number>(-1)
   const [info, setInfo] = useState({ width: 0, height: 0, bitrate: 0 })
   const [error, setError] = useState<string | null>(null)
-  const mountedRef = useRef(true)
   onCloseRef.current = onClose
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -37,14 +36,24 @@ function VideoPlayer({ video, onClose }: Props) {
   }, [handleKeyDown])
 
   useEffect(() => {
-    const videoEl = videoRef.current
-    if (!videoEl) return
+    const containerEl = videoContainerRef.current
+    if (!containerEl) return
+
+    let disposed = false
+    setLevels([])
+    setCurrentLevel(-1)
+    setInfo({ width: 0, height: 0, bitrate: 0 })
+    setError(null)
 
     const streamUrl = video.stream_url
     if (!streamUrl) {
       setError('No video source available')
       return
     }
+
+    const videoEl = document.createElement('video-js')
+    videoEl.className = 'video-js vjs-big-play-centered w-full rounded-lg shadow-2xl'
+    containerEl.appendChild(videoEl)
 
     const player = videojs(videoEl, {
       controls: true,
@@ -64,48 +73,72 @@ function VideoPlayer({ video, onClose }: Props) {
     playerRef.current = player
 
     function safeSet(fn: () => void) {
-      if (mountedRef.current) fn()
+      if (!disposed) fn()
+    }
+
+    function mapQualityLevels(qualityLevels: any): Level[] {
+      const mapped: Level[] = []
+      for (let i = 0; i < qualityLevels.length; i++) {
+        mapped.push({
+          height: qualityLevels[i].height,
+          width: qualityLevels[i].width || Math.round(qualityLevels[i].height * 16 / 9),
+          bitrate: qualityLevels[i].bitrate,
+        })
+      }
+      return mapped
+    }
+
+    function updateInfoFromActiveLevel(qualityLevels: any, mapped: Level[]) {
+      const activeIdx = qualityLevels.selectedIndex >= 0 ? qualityLevels.selectedIndex : 0
+      if (mapped[activeIdx]) {
+        safeSet(() => setInfo({
+          width: mapped[activeIdx].width,
+          height: mapped[activeIdx].height,
+          bitrate: mapped[activeIdx].bitrate,
+        }))
+      }
+    }
+
+    function setLevelEnabled(level: any, enabled: boolean) {
+      if (typeof level.enabled === 'function') {
+        level.enabled(enabled)
+      } else {
+        level.enabled = enabled
+      }
     }
 
     player.ready(() => {
+      if (disposed || player.isDisposed()) return
+
       const ql = (player as any).qualityLevels?.()
-      if (ql && ql.length > 0) {
-        const mapped: Level[] = []
-        for (let i = 0; i < ql.length; i++) {
-          mapped.push({
-            height: ql[i].height,
-            width: ql[i].width || Math.round(ql[i].height * 16 / 9),
-            bitrate: ql[i].bitrate,
-          })
-        }
+      if (!ql) return
+
+      const syncLevels = () => {
+        const mapped = mapQualityLevels(ql)
         safeSet(() => setLevels(mapped))
+        updateInfoFromActiveLevel(ql, mapped)
+      }
 
-        const activeIdx = ql.selectedIndex >= 0 ? ql.selectedIndex : 0
-        if (mapped[activeIdx]) {
-          safeSet(() => setInfo({
-            width: mapped[activeIdx].width,
-            height: mapped[activeIdx].height,
-            bitrate: mapped[activeIdx].bitrate,
-          }))
+      const onChange = () => {
+        const mapped = mapQualityLevels(ql)
+        updateInfoFromActiveLevel(ql, mapped)
+      }
+
+      ql.on('addqualitylevel', syncLevels)
+      ql.on('change', onChange)
+      player.on('loadedmetadata', syncLevels)
+      syncLevels()
+
+      player.on('dispose', () => {
+        ql.off('addqualitylevel', syncLevels)
+        ql.off('change', onChange)
+        player.off('loadedmetadata', syncLevels)
+      })
+
+      for (let i = 0; i < ql.length; i++) {
+        if (ql[i]) {
+          setLevelEnabled(ql[i], true)
         }
-
-        const onChange = () => {
-          const idx = ql.selectedIndex
-          safeSet(() => setCurrentLevel(idx))
-          if (idx >= 0 && mapped[idx]) {
-            safeSet(() => setInfo({
-              width: mapped[idx].width,
-              height: mapped[idx].height,
-              bitrate: mapped[idx].bitrate,
-            }))
-          }
-        }
-        ql.on('change', onChange)
-
-        // Cleanup listener when player disposes
-        player.on('dispose', () => {
-          ql.off('change', onChange)
-        })
       }
     })
 
@@ -128,7 +161,7 @@ function VideoPlayer({ video, onClose }: Props) {
     })
 
     return () => {
-      mountedRef.current = false
+      disposed = true
       player.dispose()
       playerRef.current = null
     }
@@ -139,7 +172,15 @@ function VideoPlayer({ video, onClose }: Props) {
     if (!player) return
     const ql = (player as any).qualityLevels?.()
     if (!ql) return
-    ql.selectedIndex = index
+    for (let i = 0; i < ql.length; i++) {
+      const level = ql[i]
+      const enabled = index === -1 || i === index
+      if (typeof level.enabled === 'function') {
+        level.enabled(enabled)
+      } else {
+        level.enabled = enabled
+      }
+    }
     setCurrentLevel(index)
   }, [])
 
@@ -151,6 +192,7 @@ function VideoPlayer({ video, onClose }: Props) {
       src: video.stream_url,
       type: 'application/vnd.apple.mpegurl',
     }])
+    player.load()
     player.play()?.catch(() => {
       // Browser may reject play() before user interaction — ignore
     })
@@ -177,26 +219,33 @@ function VideoPlayer({ video, onClose }: Props) {
           ✕ Close
         </button>
 
-        {error ? (
+        {!video.stream_url ? (
           <div className="w-full aspect-video bg-slate-900 rounded-lg flex flex-col items-center justify-center gap-4">
             <span className="text-4xl" aria-hidden="true">⚠️</span>
-            <p className="text-slate-300 text-sm">{error}</p>
-            <button
-              onClick={handleRetry}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors"
-            >
-              Retry
-            </button>
+            <p className="text-slate-300 text-sm">{error || 'No video source available'}</p>
           </div>
         ) : (
           <div className="relative">
-            <video
-              ref={videoRef}
-              className="video-js vjs-big-play-centered w-full rounded-lg shadow-2xl"
+            <div
+              ref={videoContainerRef}
+              data-vjs-player
             />
 
+            {error && (
+              <div className="absolute inset-0 bg-slate-900/95 rounded-lg flex flex-col items-center justify-center gap-4 z-20">
+                <span className="text-4xl" aria-hidden="true">⚠️</span>
+                <p className="text-slate-300 text-sm">{error}</p>
+                <button
+                  onClick={handleRetry}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {/* Info overlay */}
-            {(info.width > 0 || levels.length > 0) && (
+            {!error && (info.width > 0 || levels.length > 0) && (
               <div
                 className="absolute top-3 right-3 bg-black/60 backdrop-blur-sm px-3 py-2 rounded-lg text-xs space-y-1 opacity-0 hover:opacity-100 transition-opacity pointer-events-none"
                 aria-hidden="true"
@@ -217,7 +266,7 @@ function VideoPlayer({ video, onClose }: Props) {
             )}
 
             {/* Quality selector — keyboard accessible */}
-            {levels.length > 1 && (
+            {!error && levels.length > 1 && (
               <div className="absolute bottom-16 right-3 z-10">
                 <div className="group relative">
                   <button
