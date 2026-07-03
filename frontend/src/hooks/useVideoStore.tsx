@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react'
 import type { Video, VideoStatus } from '../types'
+import { listVideos } from '../api/client'
 
 interface VideoStore {
   videos: Video[]
@@ -25,6 +26,10 @@ export function VideoProvider({ children }: { children: ReactNode }) {
         v.video_id === videoId ? { ...v, status, error } : v
       )
     )
+  }, [])
+
+  useEffect(() => {
+    listVideos().then(res => setVideos(res.videos)).catch(() => {})
   }, [])
 
   return (
