@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"sort"
 	"sync"
 )
 
@@ -12,6 +13,7 @@ type FakeStore struct {
 	records map[string]Record
 	setErr  error // Lỗi giả lập cho Set()
 	getErr  error // Lỗi giả lập cho Get()
+	listErr error // Lỗi giả lập cho List()
 }
 
 // NewFakeStore tạo store ảo rỗng dùng trong test.
@@ -31,6 +33,13 @@ func (s *FakeStore) GetError(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.getErr = err
+}
+
+// ListError cấu hình lỗi giả lập cho các lần List() tiếp theo.
+func (s *FakeStore) ListError(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listErr = err
 }
 
 // Set lưu record vào map nội bộ. Trả về lỗi nếu setErr được cài.
@@ -56,4 +65,25 @@ func (s *FakeStore) Get(ctx context.Context, videoID string) (Record, error) {
 		return Record{}, ErrNotFound
 	}
 	return record, nil
+}
+
+// List trả về tất cả video có UploadedAt, sắp xếp mới nhất trước.
+func (s *FakeStore) List(ctx context.Context) ([]Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+
+	records := make([]Record, 0, len(s.records))
+	for _, record := range s.records {
+		if record.UploadedAt.IsZero() {
+			continue
+		}
+		records = append(records, record)
+	}
+	sort.SliceStable(records, func(i, j int) bool {
+		return records[i].UploadedAt.After(records[j].UploadedAt)
+	})
+	return records, nil
 }

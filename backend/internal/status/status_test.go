@@ -42,6 +42,73 @@ func TestTruncateError(t *testing.T) {
 }
 
 // TestFakeStoreSetGetAndNotFound kiểm tra FakeStore: Set, Get và xử lý not found.
+func TestFakeStoreListReturnsUploadedVideosNewestFirst(t *testing.T) {
+	ctx := context.Background()
+	store := NewFakeStore()
+	older := time.Date(2026, 7, 3, 9, 0, 0, 0, time.UTC)
+	newer := time.Date(2026, 7, 3, 10, 0, 0, 0, time.UTC)
+
+	records := []Record{
+		{
+			VideoID:    "old-video",
+			Filename:   "old.mp4",
+			SizeBytes:  100,
+			State:      Queued,
+			StatusURL:  "/api/videos/old-video/status",
+			StreamURL:  "/hls/old-video/master.m3u8",
+			UploadedAt: older,
+			UpdatedAt:  older,
+		},
+		{
+			VideoID:    "new-video",
+			Filename:   "new.mp4",
+			SizeBytes:  200,
+			State:      Ready,
+			StatusURL:  "/api/videos/new-video/status",
+			StreamURL:  "/hls/new-video/master.m3u8",
+			UploadedAt: newer,
+			UpdatedAt:  newer,
+		},
+		{
+			VideoID:   "fallback-status-only",
+			State:     Processing,
+			StreamURL: "/hls/fallback-status-only/master.m3u8",
+			UpdatedAt: newer,
+		},
+	}
+
+	for _, record := range records {
+		if err := store.Set(ctx, record); err != nil {
+			t.Fatalf("Set(%s) error = %v", record.VideoID, err)
+		}
+	}
+
+	got, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len(List()) = %d, want 2", len(got))
+	}
+	if got[0].VideoID != "new-video" || got[1].VideoID != "old-video" {
+		t.Fatalf("List order = [%s %s], want [new-video old-video]", got[0].VideoID, got[1].VideoID)
+	}
+	if got[0].Filename != "new.mp4" || got[0].SizeBytes != 200 {
+		t.Fatalf("new record metadata = %#v", got[0])
+	}
+}
+
+func TestFakeStoreListReturnsInjectedError(t *testing.T) {
+	ctx := context.Background()
+	store := NewFakeStore()
+	store.ListError(errors.New("redis down"))
+
+	_, err := store.List(ctx)
+	if err == nil {
+		t.Fatal("List() error = nil, want error")
+	}
+}
+
 func TestFakeStoreSetGetAndNotFound(t *testing.T) {
 	ctx := context.Background()
 	store := NewFakeStore()

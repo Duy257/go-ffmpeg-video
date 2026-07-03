@@ -26,11 +26,15 @@ var ErrNotFound = errors.New("video status not found")
 
 // Record là dữ liệu trạng thái của một video.
 type Record struct {
-	VideoID   string     // Định danh duy nhất của video
-	State     VideoState // Trạng thái hiện tại
-	StreamURL string     // Đường dẫn tới master.m3u8
-	Error     string     // Thông báo lỗi (nếu có), tối đa 500 ký tự
-	UpdatedAt time.Time  // Thời gian cập nhật cuối cùng
+	VideoID    string     // Định danh duy nhất của video
+	Filename   string     // Tên file gốc khi upload
+	SizeBytes  int64      // Kích thước file gốc (bytes)
+	State      VideoState // Trạng thái hiện tại
+	StatusURL  string     // URL để poll trạng thái
+	StreamURL  string     // Đường dẫn tới master.m3u8
+	Error      string     // Thông báo lỗi (nếu có), tối đa 500 ký tự
+	UploadedAt time.Time  // Thời gian upload
+	UpdatedAt  time.Time  // Thời gian cập nhật cuối cùng
 }
 
 // Store định nghĩa interface để đọc/ghi trạng thái video.
@@ -38,6 +42,12 @@ type Record struct {
 type Store interface {
 	Set(ctx context.Context, record Record) error
 	Get(ctx context.Context, videoID string) (Record, error)
+	List(ctx context.Context) ([]Record, error)
+}
+
+// IndexKey trả về Redis key cho sorted-set index của catalog.
+func IndexKey() string {
+	return "videos:index"
 }
 
 // RedisStore implements Store dùng Redis hash.
@@ -70,13 +80,30 @@ func (s *RedisStore) Set(ctx context.Context, record Record) error {
 		record.UpdatedAt = time.Now().UTC()
 	}
 
-	return s.client.HSet(ctx, Key(record.VideoID), map[string]any{
-		"video_id":   record.VideoID,
-		"status":     string(record.State),
-		"stream_url": record.StreamURL,
-		"error":      TruncateError(record.Error),
-		"updated_at": record.UpdatedAt.Format(time.RFC3339Nano),
-	}).Err()
+	fields := map[string]any{
+		"video_id":    record.VideoID,
+		"filename":    record.Filename,
+		"size_bytes":  record.SizeBytes,
+		"status":      string(record.State),
+		"status_url":  record.StatusURL,
+		"stream_url":  record.StreamURL,
+		"error":       TruncateError(record.Error),
+		"uploaded_at": record.UploadedAt.Format(time.RFC3339Nano),
+		"updated_at":  record.UpdatedAt.Format(time.RFC3339Nano),
+	}
+
+	if !record.UploadedAt.IsZero() {
+		pipe := s.client.TxPipeline()
+		pipe.HSet(ctx, Key(record.VideoID), fields)
+		pipe.ZAdd(ctx, IndexKey(), redis.Z{
+			Score:  float64(record.UploadedAt.UnixNano()),
+			Member: record.VideoID,
+		})
+		_, err := pipe.Exec(ctx)
+		return err
+	}
+
+	return s.client.HSet(ctx, Key(record.VideoID), fields).Err()
 }
 
 // Get đọc trạng thái video từ Redis hash.
@@ -89,28 +116,56 @@ func (s *RedisStore) Get(ctx context.Context, videoID string) (Record, error) {
 	if len(values) == 0 {
 		return Record{}, ErrNotFound
 	}
+	return recordFromHash(values), nil
+}
 
-	// Thử parse dạng Unix timestamp trước cho tương thích ngược
-	updatedAtUnix := values["updated_at_unix"]
-	if updatedAtUnix != "" {
-		if seconds, parseErr := strconv.ParseInt(updatedAtUnix, 10, 64); parseErr == nil {
-			return Record{
-				VideoID:   values["video_id"],
-				State:     VideoState(values["status"]),
-				StreamURL: values["stream_url"],
-				Error:     values["error"],
-				UpdatedAt: time.Unix(seconds, 0).UTC(),
-			}, nil
-		}
+func (s *RedisStore) List(ctx context.Context) ([]Record, error) {
+	videoIDs, err := s.client.ZRevRange(ctx, IndexKey(), 0, -1).Result()
+	if err != nil {
+		return nil, err
 	}
 
-	// Fallback: parse dạng RFC3339Nano
-	updatedAt, _ := time.Parse(time.RFC3339Nano, values["updated_at"])
+	records := make([]Record, 0, len(videoIDs))
+	for _, videoID := range videoIDs {
+		record, err := s.Get(ctx, videoID)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	return records, nil
+}
+
+func recordFromHash(values map[string]string) Record {
+	updatedAt := parseStoredTime(values["updated_at"], values["updated_at_unix"])
+	uploadedAt := parseStoredTime(values["uploaded_at"], "")
+	sizeBytes, _ := strconv.ParseInt(values["size_bytes"], 10, 64)
+
 	return Record{
-		VideoID:   values["video_id"],
-		State:     VideoState(values["status"]),
-		StreamURL: values["stream_url"],
-		Error:     values["error"],
-		UpdatedAt: updatedAt,
-	}, nil
+		VideoID:    values["video_id"],
+		Filename:   values["filename"],
+		SizeBytes:  sizeBytes,
+		State:      VideoState(values["status"]),
+		StatusURL:  values["status_url"],
+		StreamURL:  values["stream_url"],
+		Error:      values["error"],
+		UploadedAt: uploadedAt,
+		UpdatedAt:  updatedAt,
+	}
+}
+
+func parseStoredTime(rfc3339Value string, unixValue string) time.Time {
+	if unixValue != "" {
+		if seconds, err := strconv.ParseInt(unixValue, 10, 64); err == nil {
+			return time.Unix(seconds, 0).UTC()
+		}
+	}
+	if rfc3339Value == "" {
+		return time.Time{}
+	}
+	parsed, _ := time.Parse(time.RFC3339Nano, rfc3339Value)
+	return parsed
 }
